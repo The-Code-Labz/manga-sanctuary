@@ -7,6 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Save, Trash2, Loader2, BookOpen, AlertTriangle, Layers, Download, AlertCircle, X, RotateCw, RotateCcw, RefreshCw, ListPlus } from "lucide-react";
 import ChapterAiSearch from "./ChapterAiSearch";
 import ChapterManualAdd from "./ChapterManualAdd";
+import MangaFireImport from "./MangaFireImport";
 import ChapterBulkLinkEditor from "./ChapterBulkLinkEditor";
 import ChapterListItem from "./ChapterListItem";
 
@@ -588,6 +589,8 @@ export default function AdminChapterManager({ mangaId, mangaTitle }: AdminChapte
           </div>
         )}
       </div>
+
+      <MangaFireImport mangaId={mangaId} />
 
       {/* Actions row */}
       <div className="flex flex-wrap gap-2">
