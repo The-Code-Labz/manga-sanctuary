@@ -154,11 +154,21 @@ async function queueTranslation(req: Request): Promise<Response> {
 
   // Reset per-page rows for a clean run (matters on `force` re-queue).
   await pg(`translation_job_pages?job_id=eq.${job.id}`, { method: "DELETE" }).catch(() => {});
-  await pg("translation_job_pages", {
-    method: "POST",
-    body: pages.map((p) => ({ job_id: job.id, page_number: p.page_number, source_url: p.image_url, status: "queued" })),
-    prefer: "return=minimal",
-  }).catch(() => {});
+  try {
+    await pg("translation_job_pages", {
+      method: "POST",
+      body: pages.map((p) => ({ job_id: job.id, page_number: p.page_number, source_url: p.image_url, status: "queued" })),
+      prefer: "return=minimal",
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await pg(`translation_jobs?id=eq.${job.id}`, {
+      method: "PATCH",
+      body: { status: "failed", error: `page_insert_failed: ${msg}`.slice(0, 500), updated_at: new Date().toISOString() },
+      prefer: "return=minimal",
+    }).catch(() => {});
+    return jsonResponse({ success: false, reason: "job_pages_create_failed", detail: msg }, 500);
+  }
 
   // Queue-only: the mesh-side mtl-poller claims `queued` rows, so no worker
   // is called from here (edge cannot reach the mesh-only mtl-api).
