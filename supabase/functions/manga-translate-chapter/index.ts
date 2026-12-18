@@ -116,7 +116,6 @@ async function queueTranslation(req: Request): Promise<Response> {
   const targetLang = typeof body.target_lang === "string" && body.target_lang.trim() ? body.target_lang.trim().toLowerCase() : "en";
   const force = body.force === true;
   if (!chapterId) return jsonResponse({ success: false, reason: "chapter_id is required" }, 400);
-  if (!WORKER_URL) return jsonResponse({ success: false, reason: "worker_not_configured", message: "MANGA_SANCTUARY_MTL_WORKER_URL is not provisioned yet" }, 503);
 
   const chapterRows = await pg("chapters", { query: `id=eq.${encodeURIComponent(chapterId)}&select=id,manga_id,pages&limit=1` }) as ChapterRow[] | null;
   const chapter = chapterRows?.[0];
@@ -161,32 +160,9 @@ async function queueTranslation(req: Request): Promise<Response> {
     prefer: "return=minimal",
   }).catch(() => {});
 
-  // Fire-and-forget to the shared worker — never await the actual
-  // translation, only the enqueue. Worker reports back via /callback.
-  const callbackUrl = `${SUPABASE_URL}/functions/v1/manga-sanctuary-manga-translate-chapter/callback`;
-  try {
-    const res = await fetch(WORKER_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-mtl-worker-secret": WORKER_SECRET },
-      body: JSON.stringify({
-        job_id: job.id,
-        pages: pages.map((p) => ({ page_number: p.page_number, url: p.image_url })),
-        source_lang: sourceLang,
-        target_lang: targetLang,
-        callback_url: callbackUrl,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`worker returned ${res.status}`);
-    await pg(`translation_jobs?id=eq.${job.id}`, { method: "PATCH", body: { status: "running", updated_at: new Date().toISOString() } });
-    job.status = "running";
-  } catch (err) {
-    await pg(`translation_jobs?id=eq.${job.id}`, {
-      method: "PATCH",
-      body: { status: "failed", error: `Could not reach MTL worker: ${err instanceof Error ? err.message : String(err)}`, updated_at: new Date().toISOString() },
-    }).catch(() => {});
-    job.status = "failed";
-  }
+  // Queue-only: the mesh-side mtl-poller claims `queued` rows, so no worker
+  // is called from here (edge cannot reach the mesh-only mtl-api).
+  // If MANGA_SANCTUARY_MTL_WORKER_URL is set, the legacy push path is unused.
 
   return jsonResponse({ success: true, job, reused: false });
 }
