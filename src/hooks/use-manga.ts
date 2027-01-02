@@ -54,47 +54,42 @@ function adaptMockManga(m: MockManga): MangaWithDetails {
 async function fetchManga(): Promise<MangaWithDetails[]> {
   if (!hasSupabase) return mockManga.map(adaptMockManga);
 
-  const { data: manga, error } = await supabase
-    .from("manga")
-    .select(`
-      *,
-      authors ( name ),
-      manga_genres ( genres ( name ) ),
-      manga_tags ( tags ( name ) ),
-      chapters ( id ),
-      ratings ( rating ),
-      reading_progress ( id )
-    `)
-    .eq("is_approved", true)
-    .order("created_at", { ascending: false });
+  const [listRes, countsRes] = await Promise.all([
+    (supabase as any).from("manga_list").select("*").eq("is_approved", true).order("created_at", { ascending: false }),
+    (supabase as any).rpc("reader_counts"),
+  ]);
+  const { data: manga, error } = listRes;
 
   if (error) {
     console.warn("Supabase fetchManga failed, falling back to mock data:", error.message);
     return mockManga.map(adaptMockManga);
   }
 
-  return (manga ?? []).map((n: any) => ({
+  const readers = new Map<string, number>(((countsRes.data ?? []) as any[]).map((r) => [r.manga_id, Number(r.reader_count)]));
+  return (manga ?? []).map((n: any) => mapListRow(n, readers.get(n.id) ?? 0));
+}
+
+function mapListRow(n: any, readerCount: number): MangaWithDetails {
+  return {
     id: n.id,
     title: n.title,
     alt_titles: n.alt_titles ?? [],
-    description: n.description,
+    description: n.description ?? null,
     author_id: n.author_id,
-    author_name: n.authors?.name ?? "Unknown",
+    author_name: n.author_name ?? "Unknown",
     artist_name: n.artist_name ?? null,
     language: n.language,
     status: n.status,
     manga_type: n.manga_type ?? null,
     cover_url: n.cover_url,
-    genres: (n.manga_genres ?? []).map((ng: any) => ng.genres?.name).filter(Boolean),
-    tags: (n.manga_tags ?? []).map((nt: any) => nt.tags?.name).filter(Boolean),
-    rating: n.ratings?.length
-      ? +(n.ratings.reduce((sum: number, r: any) => sum + r.rating, 0) / n.ratings.length).toFixed(1)
-      : 0,
-    rating_count: n.ratings?.length ?? 0,
-    reader_count: n.reading_progress?.length ?? 0,
-    chapter_count: n.chapters?.length ?? 0,
+    genres: n.genres ?? [],
+    tags: n.tags ?? [],
+    rating: n.avg_rating ? +Number(n.avg_rating).toFixed(1) : 0,
+    rating_count: n.rating_count ?? 0,
+    reader_count: readerCount,
+    chapter_count: n.chapter_count ?? 0,
     created_at: n.created_at,
-  }));
+  };
 }
 
 export function useMangaList() {
@@ -188,46 +183,19 @@ async function fetchMangaById(id: string): Promise<MangaWithDetails | null> {
   const mock = mockManga.find((m) => m.id === id);
   if (!hasSupabase) return mock ? adaptMockManga(mock) : null;
 
-  const { data: n, error } = await supabase
-    .from("manga")
-    .select(`
-      *,
-      authors ( name ),
-      manga_genres ( genres ( name ) ),
-      manga_tags ( tags ( name ) ),
-      chapters ( id ),
-      ratings ( rating ),
-      reading_progress ( id )
-    `)
-    .eq("id", id)
-    .single();
+  const [rowRes, descRes, countRes] = await Promise.all([
+    (supabase as any).from("manga_list").select("*").eq("id", id).single(),
+    supabase.from("manga").select("description").eq("id", id).single(),
+    (supabase as any).rpc("reader_count", { p_manga_id: id }),
+  ]);
+  const { data: n, error } = rowRes;
 
   if (error) {
     console.warn("Supabase fetchMangaById failed, falling back to mock data:", error.message);
     return mock ? adaptMockManga(mock) : null;
   }
 
-  return {
-    id: n.id,
-    title: n.title,
-    alt_titles: n.alt_titles ?? [],
-    description: n.description,
-    author_id: n.author_id,
-    author_name: (n as any).authors?.name ?? "Unknown",
-    artist_name: n.artist_name ?? null,
-    language: n.language,
-    status: n.status,
-    manga_type: (n as any).manga_type ?? null,
-    cover_url: n.cover_url,
-    genres: ((n as any).manga_genres ?? []).map((ng: any) => ng.genres?.name).filter(Boolean),
-    tags: ((n as any).manga_tags ?? []).map((nt: any) => nt.tags?.name).filter(Boolean),
-    rating: (n as any).ratings?.length
-      ? +((n as any).ratings.reduce((sum: number, r: any) => sum + r.rating, 0) / (n as any).ratings.length).toFixed(1)
-      : 0,
-    rating_count: (n as any).ratings?.length ?? 0,
-    reader_count: (n as any).reading_progress?.length ?? 0,
-    chapter_count: (n as any).chapters?.length ?? 0,
-  };
+  return mapListRow({ ...n, description: descRes.data?.description ?? null }, Number(countRes.data ?? 0));
 }
 
 export function useManga(id: string) {
@@ -253,6 +221,7 @@ export interface ChapterRow {
   volume_number: number | null;
   volume_title: string | null;
   pages: PageRow[];
+  page_count: number;
   strip_url: string | null;
   stitch_status: "none" | "processing" | "ready" | "failed";
 }
@@ -268,6 +237,7 @@ function adaptMockChapter(ch: MockChapter): ChapterRow {
     volume_number: ch.volume_number ?? null,
     volume_title: ch.volume_title ?? null,
     pages: ch.pages,
+    page_count: ch.pages?.length ?? 0,
     strip_url: null,
     stitch_status: "none",
   };
@@ -281,7 +251,7 @@ export function useChapters(mangaId: string) {
       if (!hasSupabase) return mock?.map(adaptMockChapter) ?? [];
 
       const { data, error } = await supabase
-        .from("chapters")
+        .from("chapter_list" as any)
         .select("*")
         .eq("manga_id", mangaId)
         .order("volume_number", { ascending: true, nullsFirst: true })
@@ -290,12 +260,11 @@ export function useChapters(mangaId: string) {
         console.warn("Supabase useChapters failed, falling back to mock data:", error.message);
         return mock?.map(adaptMockChapter) ?? [];
       }
-      return (data as ChapterRow[]).map((row) => ({
-        ...row,
-        pages: Array.isArray(row.pages) ? row.pages : [],
-      }));
+      // Page arrays are intentionally not loaded here (list view) — only page_count.
+      return (data as unknown as ChapterRow[]).map((row) => ({ ...row, pages: [] }));
     },
     enabled: !!mangaId,
+    staleTime: 60 * 1000,
   });
 }
 
@@ -352,10 +321,8 @@ export function useChapter(chapterId: string) {
         console.warn("Supabase useChapter failed, falling back to mock data:", error.message);
         return mock ? adaptMockChapter(mock) : null;
       }
-      return {
-        ...(data as ChapterRow),
-        pages: Array.isArray((data as any).pages) ? (data as any).pages : [],
-      };
+      const pages = Array.isArray((data as any).pages) ? (data as any).pages : [];
+      return { ...(data as unknown as ChapterRow), pages, page_count: pages.length };
     },
     enabled: !!chapterId,
   });

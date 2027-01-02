@@ -144,7 +144,7 @@ export default function AdminChapterManager({ mangaId, mangaTitle }: AdminChapte
         isNew: false,
         volume_number: ch.volume_number ?? null,
         volume_title: ch.volume_title ?? null,
-        hasContent: Array.isArray(ch.pages) && ch.pages.length > 0,
+        hasContent: ch.page_count > 0,
       }));
       setStaged(mapped);
       setHasVolumes(mapped.some((c) => c.volume_number != null));
@@ -160,7 +160,7 @@ export default function AdminChapterManager({ mangaId, mangaTitle }: AdminChapte
   // touching anything else the user may have staged.
   useEffect(() => {
     if (existingChapters.length === 0) return;
-    const contentById = new Map(existingChapters.map((ch) => [ch.id, Array.isArray(ch.pages) && ch.pages.length > 0]));
+    const contentById = new Map(existingChapters.map((ch) => [ch.id, ch.page_count > 0]));
     setStaged((prev) => {
       let changed = false;
       const next = prev.map((ch) => {

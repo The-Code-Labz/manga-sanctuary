@@ -1,4 +1,5 @@
 import { History } from "lucide-react";
+import { coverSrc } from "@/lib/cover-image";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
@@ -41,7 +42,10 @@ export default function ContinueReadingSection() {
               >
                 <div className="relative aspect-[2/3] overflow-hidden border border-border bg-secondary">
                   <img
-                    src={item.manga.cover_url ?? "/placeholder.svg"}
+                    src={coverSrc(item.manga.cover_url, 256)}
+                    width={256}
+                    height={384}
+                    decoding="async"
                     alt={`Cover of ${item.manga.title}`}
                     loading="lazy"
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.035]"

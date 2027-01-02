@@ -1,4 +1,5 @@
 import { ArrowRight, BookOpen, Star, Users } from "lucide-react";
+import { coverSrc, coverSrcSet } from "@/lib/cover-image";
 import { motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router-dom";
 import type { MangaWithDetails } from "@/hooks/use-manga";
@@ -54,7 +55,7 @@ export default function FeaturedMangaHero({ featured, catalogSize }: FeaturedMan
         <div className="relative flex min-h-[31rem] items-end bg-secondary p-5 sm:p-8 lg:p-10">
           {featured ? (
             <>
-              <img src={featured.cover_url ?? "/placeholder.svg"} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35 grayscale-[35%]" />
+              <img src={coverSrc(featured.cover_url, 640)} alt="" fetchPriority="high" decoding="async" className="absolute inset-0 h-full w-full object-cover opacity-35 grayscale-[35%]" />
               <div className="absolute inset-0 bg-gradient-to-t from-background via-background/55 to-background/15" />
               <motion.article
                 initial={reduceMotion ? false : { opacity: 0, x: 18 }}

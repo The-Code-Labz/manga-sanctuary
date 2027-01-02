@@ -6,3 +6,22 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Netlify Image CDN: only these origins may be proxied/resized.
+[images]
+  remote_images = [
+    "https://media\\.kitsu\\.app/.*",
+    "https://meo\\.comick\\.pictures/.*",
+    "https://fal\\.media/.*",
+    "https://i\\.pinimg\\.com/.*",
+    "https://encrypted-tbn0\\.gstatic\\.com/.*",
+    "https://web\\.archive\\.org/.*",
+    "https://s4\\.anilist\\.co/.*",
+    "https://supabase\\.neurolearninglabs\\.com/.*",
+  ]
+
+# Hashed build assets and rehosted images never change.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

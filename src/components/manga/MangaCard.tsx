@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { coverSrc, coverSrcSet } from "@/lib/cover-image";
 import { BookOpen, Star } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import type { MangaWithDetails } from "@/hooks/use-manga";
@@ -21,9 +22,14 @@ export default function MangaCard({ manga, rank }: MangaCardProps) {
       >
         <div className="relative aspect-[2/3] overflow-hidden border border-border bg-secondary">
           <img
-            src={manga.cover_url ?? "/placeholder.svg"}
+            src={coverSrc(manga.cover_url, 320)}
+            srcSet={coverSrcSet(manga.cover_url, [200, 320, 480])}
+            sizes="(min-width:1024px) 200px, (min-width:640px) 25vw, 45vw"
+            width={320}
+            height={480}
             alt={`Cover of ${manga.title}`}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.035] group-hover:saturate-[1.08]"
           />
           <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-background/95 to-transparent" />

@@ -1,4 +1,5 @@
 import { useParams, Link, useNavigate } from "react-router-dom";
+import { coverSrc, coverSrcSet } from "@/lib/cover-image";
 import {
   useManga,
   useChapters,
@@ -97,7 +98,11 @@ export default function MangaDetailPage() {
         <div className="shrink-0 w-52 md:w-60 mx-auto md:mx-0">
           <div className="relative group">
             <img
-              src={manga.cover_url ?? "/placeholder.svg"}
+              src={coverSrc(manga.cover_url, 480)}
+              srcSet={coverSrcSet(manga.cover_url, [240, 480, 720])}
+              sizes="(min-width:768px) 240px, 208px"
+              fetchPriority="high"
+              decoding="async"
               alt={manga.title}
               className="w-full rounded-xl border border-border/50 shadow-2xl shadow-primary/5 transition-transform duration-500 group-hover:scale-[1.02]"
             />
@@ -193,7 +198,7 @@ export default function MangaDetailPage() {
                   variant="outline"
                   className="gap-2 border-border/50 hover:border-primary/30 hover:bg-primary/5"
                   onClick={() =>
-                    firstChapter.external_url && !firstChapter.pages?.length
+                    firstChapter.external_url && !firstChapter.page_count
                       ? window.open(firstChapter.external_url!, "_blank", "noopener,noreferrer")
                       : navigate(`/manga/${id}/chapter/${firstChapter.id}`)
                   }

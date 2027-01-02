@@ -73,6 +73,17 @@ export default function MangaReaderPage() {
   const prevChapter = index > 0 ? navList[index - 1] : null;
   const nextChapter = index >= 0 && index < navList.length - 1 ? navList[index + 1] : null;
 
+  // Warm the next chapter: fetch its row (react-query cache) and pre-decode
+  // its first pages so "Next chapter" opens instantly.
+  const { data: nextData } = useChapter(nextChapter?.id ?? "");
+  useEffect(() => {
+    if (!nextData) return;
+    const urls = nextData.stitch_status === "ready" && nextData.strip_url
+      ? [nextData.strip_url]
+      : nextData.pages.slice(0, 3).map((p) => p.image_url);
+    urls.forEach((u) => { const im = new Image(); im.decoding = "async"; im.src = u; });
+  }, [nextData]);
+
   // Reset per-chapter tracking the moment the URL changes, before the new
   // chapter's data/refs exist — avoids a stale page number from the
   // previous chapter leaking into a debounce-save below.
@@ -414,6 +425,8 @@ export default function MangaReaderPage() {
                 src={page.image_url}
                 alt={`Page ${page.page_number}`}
                 loading={i < eagerUpTo ? "eager" : "lazy"}
+                decoding="async"
+                fetchPriority={i === 0 ? "high" : undefined}
                 onClick={toggleMenu}
                 className={`rounded-sm shadow-lg cursor-pointer ${fitClass}`}
               />

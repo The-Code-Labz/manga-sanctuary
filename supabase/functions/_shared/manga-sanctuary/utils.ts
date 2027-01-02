@@ -656,6 +656,8 @@ export async function uploadBytesToStorage(
           apikey: serviceKey,
           "Content-Type": contentType,
           "x-upsert": "true",
+          // content-addressed path (sha256) -> safe to cache for a year
+          "cache-control": "max-age=31536000, immutable",
         },
         body: bytes,
         signal: AbortSignal.timeout(REHOST_TIMEOUT_MS),
