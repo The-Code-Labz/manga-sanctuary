@@ -670,28 +670,34 @@ export async function uploadBytesToStorage(
   }
 }
 
-// Hostnames known to serve cover art that either dies for readers (MangaDex
-// hotlink/anti-abuse caching keyed on Origin+Referer — a poisoned browser
-// request signature caches a placeholder practically forever, see the
-// "MangaDex CDN blocking dashboard image proxy" incident) or are otherwise
-// unsuitable to hotlink long-term. Cover URLs from these hosts get pulled
-// server-side (no browser Origin/Referer involved, always real bytes) and
-// re-hosted into our own Storage instead of ever being written to
-// `manga.cover_url` directly.
-//
-// MangaDex serves cover art from more than just the uploads CDN — the same
-// broken hotlink behavior applies to any `mangadex.org` (sub)domain, e.g.
-// the bare-domain path shape `mangadex.org/covers/{mangaId}/{file}.jpg`
-// (no `uploads.` subdomain) as well as `uploads.mangadex.org/covers/...`.
-// Matching on hostname suffix instead of an exact list catches both.
-function isMangaDexHost(hostname: string): boolean {
-  return hostname === "mangadex.org" || hostname.endsWith(".mangadex.org");
+// Every cover must live in OUR Storage so it can never expire, get
+// hotlink-blocked (MangaDex caches a placeholder keyed on Origin+Referer) or
+// vanish with a third-party CDN (AI-generated URLs from fal.ai expire too).
+// So ANY http(s) cover URL that isn't already in our public Storage gets
+// pulled server-side and re-hosted. Private/internal hosts are refused so
+// the unauthenticated manga-rehost-cover gateway can't be used as an SSRF
+// probe into the Docker network.
+export const OWN_STORAGE_PREFIX = `${PUBLIC_SUPABASE_URL}/storage/v1/object/public/`;
+
+function isPrivateHost(h: string): boolean {
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local")) return true;
+  if (h.startsWith("[") || h.includes(":")) return true; // IPv6 literals
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (m) {
+    const a = +m[1], b = +m[2];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return !h.includes("."); // bare single-label hostnames (kong, db, ...)
 }
 
 export function needsCoverRehost(url: string | null | undefined): url is string {
   if (!url) return false;
   try {
-    return isMangaDexHost(new URL(url).hostname);
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    if (url.startsWith(OWN_STORAGE_PREFIX)) return false;
+    return !isPrivateHost(u.hostname.toLowerCase());
   } catch {
     return false;
   }

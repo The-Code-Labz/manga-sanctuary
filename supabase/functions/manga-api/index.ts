@@ -29,7 +29,7 @@
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { corsResponse, jsonResponse, BROWSER_UA, byparrFetch, htmlToReadableText, needsCoverRehost, rehostCoverImage } from "../_shared/manga-sanctuary/utils.ts";
+import { corsResponse, jsonResponse, BROWSER_UA, byparrFetch, htmlToReadableText, needsCoverRehost, rehostCoverImage, OWN_STORAGE_PREFIX } from "../_shared/manga-sanctuary/utils.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -719,33 +719,29 @@ function normalizeUsagePath(path: string): string {
   return path.split("/").map((seg) => (UUID_RE.test(seg) ? ":id" : seg)).join("/") || "/";
 }
 
-// One-shot backfill for existing rows whose cover_url still points at a
-// host that breaks for readers when hotlinked (currently just MangaDex's
-// uploads CDN — see needsCoverRehost/COVER_REHOST_HOSTS). New writes never
-// land in this state anymore (buildMangaPayload rehosts inline), so this is
-// purely for rows saved before that fix. Batched (default 25, max 100 per
-// call) since each row does a real outbound fetch+upload — call repeatedly
-// until `remaining` hits 0.
-async function rehostMangaDexCoversAdmin(req: Request, params: URLSearchParams) {
+// Backfill for existing rows whose cover_url is not yet in our own Storage
+// (any external host — MangaDex, Kitsu, AniList, expiring AI-generated URLs…).
+// New writes never land in this state (buildMangaPayload rehosts inline), so
+// this is purely for older rows. Keyset-paginated by id (`after` cursor) so
+// rows that fail to rehost are skipped instead of re-scanned forever. Batched
+// (default 25, max 100) since each row does a real outbound fetch+upload.
+async function rehostCoversAdmin(req: Request, params: URLSearchParams) {
   await authenticateAdminUI(req);
   const limit = clampInt(params.get("limit"), 25, 1, 100);
+  const after = params.get("after");
+  const notOwn = `cover_url=not.is.null&cover_url=not.ilike.${encodeURIComponent(OWN_STORAGE_PREFIX)}*`;
+  const cursor = after ? `&id=gt.${encodeURIComponent(after)}` : "";
 
-  // `mangadex.org` covers show up as either uploads.mangadex.org/covers/...
-  // or the bare-domain mangadex.org/covers/... shape — the ilike filter is a
-  // cheap DB-side prefilter for either substring; needsCoverRehost() below
-  // (proper hostname parse) is the real gate so a coincidental substring
-  // match in an unrelated URL can't slip through.
   const { data: rows } = await pg("manga", {
-    query: `cover_url=ilike.*mangadex.org*&select=id,cover_url&limit=${limit}`,
+    query: `${notOwn}${cursor}&select=id,cover_url&order=id.asc&limit=${limit}`,
   });
-  const candidates = (Array.isArray(rows) ? rows as { id: string; cover_url: string }[] : [])
-    .filter((row) => needsCoverRehost(row.cover_url));
+  const batch = Array.isArray(rows) ? rows as { id: string; cover_url: string }[] : [];
 
   let rehosted = 0;
   let failed = 0;
   const results: { id: string; ok: boolean }[] = [];
-  for (const row of candidates) {
-    const hosted = await rehostCoverImage(row.cover_url);
+  for (const row of batch) {
+    const hosted = needsCoverRehost(row.cover_url) ? await rehostCoverImage(row.cover_url) : null;
     if (hosted) {
       await pg("manga", { method: "PATCH", query: `id=eq.${encodeURIComponent(row.id)}`, body: { cover_url: hosted } });
       rehosted++;
@@ -756,12 +752,13 @@ async function rehostMangaDexCoversAdmin(req: Request, params: URLSearchParams) 
     }
   }
 
+  const nextAfter = batch.length ? batch[batch.length - 1].id : null;
   const { count: remaining } = await pg("manga", {
-    query: "cover_url=ilike.*mangadex.org*&select=id&limit=1",
+    query: `${notOwn}${nextAfter ? `&id=gt.${encodeURIComponent(nextAfter)}` : cursor}&select=id&limit=1`,
     wantCount: true,
   });
 
-  return jsonResponse({ scanned: candidates.length, rehosted, failed, remaining: remaining ?? 0, results });
+  return jsonResponse({ scanned: batch.length, rehosted, failed, remaining: remaining ?? 0, next_after: nextAfter, results });
 }
 
 async function getUsageAdmin(req: Request, params: URLSearchParams) {
@@ -933,8 +930,8 @@ async function routeRequest(req: Request, route: string[], url: URL): Promise<Re
     if (route.length === 2 && route[1] === "usage" && req.method === "GET") {
       return await getUsageAdmin(req, url.searchParams);
     }
-    if (route.length === 2 && route[1] === "rehost-mangadex-covers" && req.method === "POST") {
-      return await rehostMangaDexCoversAdmin(req, url.searchParams);
+    if (route.length === 2 && (route[1] === "rehost-covers" || route[1] === "rehost-mangadex-covers") && req.method === "POST") {
+      return await rehostCoversAdmin(req, url.searchParams);
     }
   }
 

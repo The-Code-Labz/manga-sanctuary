@@ -1,10 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { corsResponse, jsonResponse, needsCoverRehost, rehostCoverImage } from "../_shared/manga-sanctuary/utils.ts";
 
-// Thin gateway: given a cover_url, if it's from a host known to break for
-// readers when hotlinked directly (MangaDex's uploads CDN — see
-// COVER_REHOST_HOSTS/needsCoverRehost in _shared), pull it server-side and
-// re-host into our own Storage bucket. Called from AdminMangaForm right
+// Thin gateway: given a cover_url, if it isn't already in our own Storage
+// (see needsCoverRehost in _shared), pull it server-side and re-host it so
+// covers can never expire or get hotlink-blocked. Called from AdminMangaForm right
 // before it writes cover_url via the supabase-js client (which — unlike
 // manga-api's create/update — has no server-side hook of its own to do this
 // automatically), and from the admin bulk-backfill route for existing rows.
